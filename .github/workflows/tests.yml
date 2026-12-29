@@ -1,0 +1,75 @@
+name: Tests and packaging
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Python ${{ matrix.python-version }} test tiers
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.10', '3.12']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - name: Install package and development dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e '.[dev]'
+      - name: Unit tests
+        run: python -m pytest tests/unit -q --strict-markers
+      - name: Frozen notebook regression tests
+        run: python -m pytest tests/regression -q --strict-markers
+      - name: CLI and notebook integration tests
+        run: python -m pytest tests/integration -q --strict-markers
+      - name: Build source distribution and wheel
+        run: python -m build
+
+  wheel-smoke:
+    name: Clean wheel-installed CLI smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build wheel without an editable install
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build --wheel
+      - name: Install and exercise wheel outside the checkout
+        shell: bash
+        run: |
+          smoke_dir=$(mktemp -d "$RUNNER_TEMP/riemann-wheel-XXXXXX")
+          python -m venv "$smoke_dir/venv"
+          "$smoke_dir/venv/bin/python" -m pip install "$GITHUB_WORKSPACE"/dist/*.whl
+          cd "$smoke_dir"
+          unset PYTHONPATH
+          "$smoke_dir/venv/bin/python" -I - <<'PY'
+          import json
+          from pathlib import Path
+          import subprocess
+          import sys
+          import riemann_tensor
+
+          assert Path(riemann_tensor.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
+          for example, dimension in (("sphere", 2), ("polar", 2), ("minkowski", 4)):
+              args = [sys.executable, "-I", "-m", "riemann_tensor", "--example", example, "--format", "json"]
+              if example == "sphere":
+                  args += ["--radius", "2"]
+              result = subprocess.run(args, check=True, capture_output=True, text=True, timeout=90)
+              data = json.loads(result.stdout)
+              assert data["example"] == example
+              assert len(data["coordinates"]) == dimension
+              assert data["scalar"] == ("1/2" if example == "sphere" else "0")
+              assert data["shape"]["riemann"] == [dimension] * 4
+          PY
