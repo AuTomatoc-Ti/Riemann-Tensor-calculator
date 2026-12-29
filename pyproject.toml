@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "riemann-tensor-calculator"
+version = "0.1.0"
+description = "Symbolic Levi-Civita curvature calculations with SymPy"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["sympy>=1.14,<1.15"]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8,<10",
+  "nbclient>=0.10,<1",
+  "ipykernel>=6,<8",
+  "build>=1,<2",
+]
+
+[project.scripts]
+riemann-tensor = "riemann_tensor.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+  "integration: subprocess CLI and Jupyter notebook integration tests",
+  "regression: pre-change Christoffel formula regression tests",
+]
